@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>World Recipe Book</title>
+<meta name="description" content="Recipes from ten countries in grams, millilitres and Celsius. Works with no internet.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#FBF8F3">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' file: data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/icon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+<script src="recipes-data.js" defer></script>
+<script src="recipe-core.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#view">Skip to recipes</a>
+<header class="masthead" id="masthead">
+  <a class="brand" href="#/"><img src="icons/icon.svg" alt="" width="34" height="34"><span>World Recipe Book</span></a>
+  <nav aria-label="Main">
+    <a href="#/" data-nav="home">Recipes</a>
+    <a href="#/saved" data-nav="saved">Saved <b id="navSaved" hidden></b></a>
+    <a href="#/list" data-nav="list">Shopping <b id="navList" hidden></b></a>
+  </nav>
+</header>
+<main id="view" tabindex="-1">
+  <noscript><p class="empty">World Recipe Book needs JavaScript turned on to show recipes.</p></noscript>
+</main>
+<section id="dock" class="dock" aria-label="Kitchen timers" hidden></section>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<div id="alarm" class="vh" role="alert"></div>
+
+<template id="i-clock"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></svg></template>
+<template id="i-bookmark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h11v17L12 16l-5.5 4.5z"/></svg></template>
+<template id="i-basket"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h18l-2 10H5zM8 10l3-6M16 10l-3-6M9 13.5v3M15 13.5v3M12 13.5v3"/></svg></template>
+<template id="i-print"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3.5h10V8M7 17H3.5V8h17v9H17M7 14h10v6.5H7z"/></svg></template>
+<template id="i-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M8 5l11 7-11 7z"/></svg></template>
+<template id="i-pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3"/></svg></template>
+<template id="i-reset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7.5 7.5 0 1 0 2.3-5.4L4.5 9.2M4.5 4v5.2h5.2"/></svg></template>
+<template id="i-x"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg></template>
+<template id="i-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5 5"/></svg></template>
+<template id="i-check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.5l5 5 10-11" stroke-width="2.4"/></svg></template>
+<template id="i-plus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></template>
+<template id="i-minus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></template>
+<template id="i-left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5l-7 7 7 7"/></svg></template>
+<template id="i-right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5l7 7-7 7"/></svg></template>
+<template id="i-temp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 13.5V5a2.5 2.5 0 0 1 5 0v8.5a4.3 4.3 0 1 1-5 0zM12 9v8"/></svg></template>
+<template id="i-lamp"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2 2M16.7 16.7l2 2M18.7 5.3l-2 2M7.3 16.7l-2 2"/></svg></template>
+<template id="i-filter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5h17M6.5 12h11M10 17.5h4"/></svg></template>
+<template id="i-copy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 8.5h11v11h-11zM15.5 8.5v-4h-11v11h4"/></svg></template>
+</body>
+</html>
