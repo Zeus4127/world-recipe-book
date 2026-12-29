@@ -5,6 +5,7 @@
 
   var C = window.WRBCore;
   var DATA = window.WRB_DATA || { recipes: [], countries: [] };
+  if (DATA.ingredient_dictionary) C.setDictionary(DATA.ingredient_dictionary, DATA.safety_rules_catalog);
   var RECIPES = DATA.recipes, COUNTRIES = DATA.countries;
   var byId = {};
   RECIPES.forEach(function (r) { byId[r.id] = r; });
@@ -39,7 +40,6 @@
     var safe = /^[a-z0-9-]+$/.test(r.id) ? r.id : '';
     return h('img', { class: cls, src: safe && 'art/' + safe + '.svg', alt: '', width: 400, height: 400, loading: cls === 'card-art' ? 'lazy' : 'eager', decoding: 'async' });
   }
-  // Keeps short hyphenated words such as "Crispy-Skin" on one line in headings.
   function heading(text) {
     return String(text).split(/( )/).map(function (w) { return /-/.test(w) && w.length < 18 ? h('span', { class: 'nowrap' }, w) : w; });
   }
@@ -69,7 +69,7 @@
   Object.keys(picks).forEach(function (id) { if (!recipe(id) || !okServes(recipe(id), picks[id])) delete picks[id]; });
   var ticked = load('ticked', {}, isObj);
   var prefs = load('prefs', {}, isObj);
-  var serves = {};      // chosen serves per dish, this visit
+  var serves = {};
   var cooking = load('cooking', null, function (v) {
     return v === null || (isObj(v) && !!recipe(v.id) && Number.isInteger(v.step) && v.step >= 0 && isObj(v.ticks) && okServes(recipe(v.id), v.serves));
   });
@@ -144,7 +144,8 @@
           h('span', { class: 'card-meta' }, C.timeSummary(r) + ' · ' + (C.DIFFICULTY[r.difficulty] || r.difficulty) + (C.isMeatFree(r) ? ' · Meat-free' : '')),
           why && h('span', { class: 'card-why' }, why),
           (warnings || []).map(function (w) { return h('span', { class: 'card-warn' }, w); }))),
-      saveButton(r));
+      saveButton(r),
+      allergenLine(r, true));
   }
 
   /* ---------- Home ---------- */
@@ -154,7 +155,7 @@
     syncFilters();
     results();
     var top = view.querySelector('.home-main').getBoundingClientRect().top - 76;
-    if (top < 0) window.scrollBy(0, top); // new results start above the fold, so bring them into view
+    if (top < 0) window.scrollBy(0, top);
   }
   function filterCount() { return (filters.time ? 1 : 0) + filters.difficulty.length + filters.diets.length; }
 
@@ -188,8 +189,9 @@
 
   function results() {
     var box = $('results');
-    var found = C.applyFilters(C.search(INDEX, filters.q), filters, { chef: !!prefs.chef, swaps: !!prefs.swaps });
-    var show = function (f) { return card(f.recipe, f.why, C.dietWarnings(f.recipe, filters.diets)); };
+    var opts = { swaps: !!prefs.swaps };
+    var found = C.applyFilters(C.search(INDEX, filters.q), filters, opts);
+    var show = function (f) { return card(f.recipe, f.why, C.dietWarnings(f.recipe, filters.diets, opts)); };
     var browsing = !filters.q.trim() && !filterCount() && !filters.country;
     $('clearAll').parentNode.hidden = browsing;
     $('showFound').textContent = 'Show ' + plural(found.length, 'dish', 'dishes');
@@ -216,7 +218,7 @@
     fill(view, h('div', { class: 'home' },
       h('div', { class: 'home-top' },
         h('h1', {}, plural(RECIPES.length, 'dish', 'dishes') + ' from ' + plural(COUNTRIES.length, 'country', 'countries')),
-        h('p', { class: 'lede' }, 'Pick one and start cooking. Everything is in grams, millilitres and Celsius, and it all works with no internet.'),
+        h('p', { class: 'lede' }, 'Pick one and start cooking. Everything is in grams, millilitres and Celsius (Australian 20 mL tablespoon, 250 mL cup), and it all works with no internet.'),
         h('form', { class: 'search', role: 'search', onsubmit: function (e) { e.preventDefault(); search.blur(); } }, h('label', { for: 'q', class: 'vh' }, 'Search recipes'), icon('search'), search)),
       h('aside', { class: 'side', 'aria-label': 'Browse' },
         h('div', { class: 'countries', role: 'group', 'aria-label': 'Country' },
@@ -227,7 +229,7 @@
           h('fieldset', {}, h('legend', {}, 'Time'), C.TIMES.map(function (t) { return chip('time', t.id, t.label, function () { filters.time = filters.time === t.id ? '' : t.id; }); })),
           h('fieldset', {}, h('legend', {}, 'Difficulty'), Object.keys(C.DIFFICULTY).map(function (d) { return chip('difficulty', d, C.DIFFICULTY[d], function () { toggleIn(filters.difficulty, d); }); })),
           h('fieldset', {}, h('legend', {}, 'Dietary'), C.DIETS.map(function (d) { return chip('diets', d.id, d.label, function () { toggleIn(filters.diets, d.id); }); }),
-            h('p', { class: 'hint' }, 'Worked out from the recipe words, plus chef upgrades and swaps when those are switched on. Always check packet labels if you have an allergy.')),
+            h('p', { class: 'hint' }, 'Worked out from each ingredient, side and Chef Mode tip (including brand-varying products), plus swaps when switched on. ' + C.ALLERGEN_DISCLAIMER)),
           h('button', { type: 'button', class: 'btn primary', id: 'showFound', onclick: function () { filtersOpen = false; syncFilters(); view.querySelector('.home-main').scrollIntoView(); } }))),
       h('div', { class: 'home-main' },
         h('div', { class: 'found-row' }, h('p', { id: 'found', role: 'status' }), h('button', { type: 'button', class: 'link', id: 'clearAll', onclick: clearFilters }, 'Clear all')),
@@ -283,20 +285,32 @@
 
   var allergenName = function (x) { return C.ALLERGEN_NAMES[x] || x; };
   function because(list) {
-    return list.map(function (x) { return allergenName(x.allergen) + ' (' + x.because.map(function (n) { return n.replace(/ \([^)]*\)/g, ''); }).join(', ') + ')'; }).join('; ');
+    return list.map(function (x) {
+      return allergenName(x.allergen) + ' (' + x.because.join(', ') + (x.checkLabel ? ' — check the label' : '') + ')';
+    }).join('; ');
   }
-  // Shown whether or not Michelin Mode is on, so nobody finds out after switching it.
+  // Shown whether or not Chef Mode is on, so nobody finds out after switching it.
   function chefWarning(r) {
-    var adds = C.allergenCheck(r).michelin;
-    return adds.length ? h('p', { class: 'chef-warn' }, h('b', {}, 'Michelin upgrade adds: ' + adds.map(function (x) { return allergenName(x.allergen); }).join(', ') + '. '), 'It comes from “' + adds.map(function (x) { return x.because.join('” and “'); }).join('” and “') + '”. ' + (/\bhing\b/i.test(r.michelin_3star_secrets.map(function (s) { return s.chef_upgrade; }).join(' ')) ? 'Most shop-bought hing is mixed with wheat flour. Use the smoked garlic instead, or skip the upgrade, unless the label says gluten-free.' : 'Skip that upgrade if you avoid it.')) : null;
+    var adds = C.allergenCheck(r).chef;
+    if (!adds.length) return null;
+    var upgText = C.upgradesOf(r).map(function (s) { return s.chef_upgrade; }).join(' ');
+    var sources = [];
+    adds.forEach(function (x) {
+      x.because.forEach(function (b) { if (sources.indexOf(b) === -1) sources.push(b); });
+    });
+    return h('p', { class: 'chef-warn' },
+      h('b', {}, 'Chef Mode adds: ' + adds.map(function (x) { return allergenName(x.allergen) + (x.checkLabel ? ' (check the label)' : ''); }).join(', ') + '. '),
+      'It comes from “' + sources.join('” and “') + '”. ' +
+      (/\bhing\b/i.test(upgText) ? 'Most shop-bought hing is mixed with wheat flour. Use the smoked garlic instead, or skip the upgrade, unless the label says gluten-free.' : 'Skip that upgrade if you avoid it.'));
   }
   function fixedNote(r) {
     return h('p', { class: 'fixed-note' }, 'Amounts marked “at 1x base” are for the original ' + C.formatServes(r.servings) + ' serves.');
   }
 
   function upgrades(r, mult) {
-    var fixed = Math.abs(mult - 1) > 0.001 && r.michelin_3star_secrets.some(function (s) { return C.hasFixedAmount(s.chef_upgrade); });
-    return [fixed && fixedNote(r), h('ol', { class: 'upgrades' }, r.michelin_3star_secrets.map(function (s) {
+    var list = C.upgradesOf(r);
+    var fixed = Math.abs(mult - 1) > 0.001 && list.some(function (s) { return C.hasFixedAmount(s.chef_upgrade); });
+    return [fixed && fixedNote(r), h('ol', { class: 'upgrades' }, list.map(function (s) {
       return h('li', { class: 'upgrade' }, h('h3', {}, s.technique_name), h('p', {}, s.chef_upgrade), h('p', { class: 'why' }, h('b', {}, 'Why it works: '), s.food_science_why));
     }))];
   }
@@ -305,7 +319,7 @@
     var s = C.safety(r);
     var spot = function (n, cls, label) { return h('span', { class: 'mark ' + cls, 'data-at': n }, h('i', {}, label + ' ' + n + '°')); };
     var bar = h('div', { class: 'tbar', 'aria-hidden': 'true' }, h('span', { class: 'cold' }), h('span', { class: 'danger' }, h('i', {}, '5–60° danger zone')),
-      spot(s.target, 'target' + (s.target > 85 ? ' flip' : ''), s.ceiling ? 'Limit' : 'Target'), !s.ceiling && s.min !== s.target && spot(s.min, 'min' + (s.min > 85 ? ' flip' : ''), 'Minimum'));
+      spot(s.target, 'target' + (s.target >= 65 ? ' flip' : ''), s.ceiling ? 'Limit' : 'Target'), !s.ceiling && s.min !== s.target && spot(s.min, 'min' + (s.min >= 65 ? ' flip' : ''), 'Minimum'));
     bar.querySelectorAll('[data-at]').forEach(function (m) { m.style.left = m.dataset.at + '%'; });
     return h('section', { class: 'safety', id: 'safety', 'aria-labelledby': 'safety-h' },
       h('h2', { id: 'safety-h' }, 'Food safety temperatures'),
@@ -316,23 +330,40 @@
       bar,
       h('p', {}, h('b', {}, 'Where to measure: '), s.probe + '.'),
       h('p', {}, s.note),
+      s.honey && h('p', { class: 'honey-warn' }, h('b', {}, 'Honey and babies under 12 months: '), 'do not give honey (raw, pasteurised or cooked) to babies under 12 months — infant botulism risk (check labels or use sugar or maple syrup instead).'),
+      s.rice && h('p', { class: 'rule-warn' }, h('b', {}, 'Rice safety: '), 'soak rice over 2 hours in the fridge at 5 °C or below, chill cooked rice within 2 hours, eat within 1–2 days and reheat steaming hot once only.'),
+      s.driedBeans && h('p', { class: 'rule-warn' }, h('b', {}, 'Dried beans: '), 'soak overnight in the fridge at 5 °C or below, drain and rinse, then boil thoroughly until completely soft (never undercook dried kidney beans).'),
+      s.cookedHold && h('p', { class: 'rule-warn' }, h('b', {}, 'Holding cooked meat: '), 'do not leave cooked meat in the 5–60 °C danger zone while broth finishes — chill at 5 °C or below (or hold at 60 °C+), then reheat steaming hot in the broth.'),
+      s.garlicOil && h('p', { class: 'rule-warn' }, h('b', {}, 'Garlic in oil: '), 'chill immediately at 5 °C or below, use within 3–4 days or freeze, and discard if left at room temperature over 2 hours.'),
       s.meat && s.rest > 0 && h('p', {}, h('b', {}, 'Resting: '), 'the centre usually climbs a few more degrees as heat moves inward. Reach ' + s.min + ' °C before you rest it, and do not count on the rise.'),
       s.egg && h('p', {}, h('b', {}, 'Contains egg: '), 'use clean, uncracked eggs from the fridge. Take extra care for pregnant, elderly, very young or unwell people.'),
-      h('p', {}, h('b', {}, 'Leftovers: '), 'into the fridge at 5 °C or below within 2 hours.'));
+      h('p', {}, h('b', {}, 'Leftovers and reheating: '), s.leftoversNote));
   }
 
-  function allergenLine(r) {
-    var a = C.allergenCheck(r), rennet = C.isMeatFree(r) ? C.rennetCheeses(r) : [];
+  // One shared allergen block used on Dish pages, Cook Mode (Before you start + Ingredients drawer),
+  // Saved cards, and Search/Home cards so every warning is reachable everywhere.
+  function allergenLine(r, compact) {
+    var a = C.allergenCheck(r), rennet = C.isMeatFree(r) ? C.rennetCheeses(r, { swaps: !!prefs.swaps }) : [];
     var line = function (cls, label, text) { return text ? h('p', { class: cls }, h('b', {}, label), text) : null; };
-    var eu = [because(a.eu.dish), a.eu.swaps.filter(function (x) { return !a.eu.dish.some(function (d) { return d.allergen === x.allergen; }); }).map(function (x) { return allergenName(x.allergen) + ' if you use the swap'; }).join('; ')].filter(Boolean).join('; ');
-    return h('div', { class: 'allergens' },
-      line('', a.listed.length ? 'Contains: ' : 'Allergens: ', a.listed.map(allergenName).join(', ') || 'none listed for this recipe'),
-      line('watch', 'Also watch for: ', because(a.extra)),
-      line('watch', 'Michelin upgrade adds: ', because(a.michelin)),
+    var euBase = because(a.eu.definite.concat(a.eu.checkLabel));
+    var euSwaps = a.eu.swaps.map(function (x) { return allergenName(x.allergen) + ' if you use the swap' + (x.checkLabel ? ' (check the label)' : ''); }).join('; ');
+    var euChef = a.eu.chef.map(function (x) { return allergenName(x.allergen) + ' in Chef Mode' + (x.checkLabel ? ' (check the label)' : ''); }).join('; ');
+    var eu = [euBase, euSwaps, euChef].filter(Boolean).join('; ');
+    var hasAnyBase = a.definite.length || a.checkLabel.length;
+    var hasAnyExtra = a.chef.length || a.swaps.length;
+    var block = h('div', { class: 'allergens' },
+      a.definite.length ? line('', 'Contains: ', a.definite.map(function (x) { return allergenName(x.allergen); }).join(', ')) : (!hasAnyBase ? line('', 'Allergens: ', hasAnyExtra ? 'none listed in base recipe' : 'none listed for this recipe') : null),
+      line('watch', 'Check the label: ', a.checkLabel.map(function (x) { return allergenName(x.allergen) + ' (' + x.because.join(', ') + ')'; }).join('; ')),
+      line('watch', 'Chef Mode adds: ', because(a.chef)),
       line('watch', 'Swaps can add: ', because(a.swaps)),
       line('', 'Also on EU and UK labels: ', eu),
       line('', 'Strict vegetarians: ', rennet.length ? 'traditional versions of this cheese use animal rennet. Pick one labelled vegetarian.' : ''),
-      h('p', { class: 'hint' }, 'Brands differ, so check packet labels.'));
+      h('p', { class: 'hint' }, C.ALLERGEN_DISCLAIMER));
+    if (!compact) return block;
+    var sum = a.definite.length
+      ? 'Allergens: ' + a.definite.map(function (x) { return allergenName(x.allergen); }).join(', ') + (a.checkLabel.length || hasAnyExtra || eu || rennet.length ? ' (+ check labels)' : '')
+      : (hasAnyBase || hasAnyExtra || eu || rennet.length ? 'Allergens: check labels' : 'Allergens: none listed');
+    return h('details', { class: 'allergen-details' }, h('summary', {}, sum), block);
   }
 
   function timerButton(r, t) {
@@ -356,7 +387,8 @@
     var mult = multiplier(r), scaled = C.scaleRecipe(r, mult), off = Math.abs(mult - 1) > 0.001;
     var s = C.safety(r), tips = C.scalingTips(r, mult);
     var fact = function (k, v) { return h('div', {}, h('dt', {}, k), h('dd', {}, v)); };
-    fill(view, h('article', { class: prefs.chef ? 'dish has-chef' : 'dish', 'data-id': r.id },
+    var dishCls = 'dish' + (prefs.chef ? ' has-chef' : '') + (prefs.swaps ? ' has-swaps' : '');
+    fill(view, h('article', { class: dishCls, 'data-id': r.id },
       h('a', { class: 'back', href: '#/' }, icon('left'), 'All recipes'),
       h('header', { class: 'dish-head' },
         h('div', { class: 'dish-intro' },
@@ -379,6 +411,7 @@
         h('section', { class: 'ingredients', 'aria-labelledby': 'ing-h' },
           h('h2', { id: 'ing-h' }, 'Ingredients', h('span', { class: 'print-only' }, ' for ' + C.formatServes(r.servings * mult))),
           scaler(r, mult),
+          h('p', { class: 'hint units-key' }, 'Australian measures: 1 tbsp = 20 mL, 1 cup = 250 mL.'),
           toggle('Where to buy and swaps', 'swaps'),
           h('ul', { class: 'ings', id: 'ings' }, r.metric_ingredients.map(function (ing, i) { return ingredientRow(r, ing, scaled.ingredients[i], mult); })),
           serveBlock(r),
@@ -386,9 +419,9 @@
           allergenLine(r),
           h('div', { class: 'gear' }, h('h3', {}, 'Equipment'), h('ul', {}, r.equipment_needed.map(function (e) { return h('li', {}, e); })))),
         h('div', { class: 'method-col' },
-          toggle('3-Star Michelin Mode', 'chef', 'Three restaurant upgrades for this dish, with the science'),
+          toggle('Chef Mode', 'chef', 'Three restaurant-science upgrades for this dish'),
           chefWarning(r),
-          prefs.chef ? h('section', { class: 'chef', id: 'chef', 'aria-labelledby': 'chef-h' }, h('h2', { id: 'chef-h' }, 'Chef upgrades'), upgrades(r, mult)) : null,
+          prefs.chef ? h('section', { class: 'chef', id: 'chef', 'aria-labelledby': 'chef-h' }, h('h2', { id: 'chef-h' }, 'Chef Mode upgrades'), upgrades(r, mult)) : null,
           h('section', { class: 'method', 'aria-labelledby': 'method-h' },
             h('h2', { id: 'method-h' }, 'Method'),
             off && r.mums_comfort_steps.some(function (st) { return C.hasFixedAmount(st.instruction); }) && fixedNote(r),
@@ -400,6 +433,10 @@
   }
 
   /* ---------- Cook mode ---------- */
+
+  function cookSafetyBox(label, text) {
+    return text ? h('aside', { class: 'cook-safety', role: 'note' }, icon('temp'), h('div', {}, h('b', {}, label + ': '), text)) : null;
+  }
 
   function cookView(r) {
     if (!cooking || cooking.id !== r.id) cooking = { id: r.id, step: 0, ticks: {}, serves: r.servings * multiplier(r) };
@@ -447,15 +484,20 @@
       body = h('div', { class: 'cook-ready' },
         h('div', {}, h('h1', { id: 'cookTitle', tabindex: '-1' }, 'Get everything out'),
           h('p', { class: 'cook-text' }, 'Weigh it now and the cooking is easy. Tick things off as you go.'),
+          cookSafetyBox('Before you start', s.preCook),
+          s.honey && cookSafetyBox('Honey and babies under 12 months', 'Do not give honey (raw, pasteurised or cooked) to babies under 12 months — infant botulism risk (use sugar or maple syrup instead).'),
+          allergenLine(r),
           h('h2', {}, 'Equipment'), h('ul', { class: 'gear-list' }, r.equipment_needed.map(function (e) { return h('li', {}, e); })),
           sides.length ? [h('h2', {}, 'To serve with'), h('p', {}, sides.join(', ') + '.')] : null,
-          prefs.chef && h('section', { class: 'chef' }, h('h2', {}, 'Chef upgrades to plan for'), chefWarning(r), upgrades(r, mult))),
+          prefs.chef && h('section', { class: 'chef' }, h('h2', {}, 'Chef Mode upgrades to plan for'), chefWarning(r), upgrades(r, mult))),
         h('div', {}, h('h2', {}, 'Ingredients for ' + C.formatServes(cooking.serves)), allTicks()));
     } else if (n === last) {
       body = h('div', { class: 'cook-step' },
         h('div', {}, h('h1', { id: 'cookTitle', tabindex: '-1' }, 'Time to eat'),
           h('p', { class: 'cook-text' }, s.ceiling ? 'Serve straight away while the sauce is glossy.' : 'Last check: the centre should have reached ' + s.min + ' °C or more.'),
-          h('p', { class: 'cook-text' }, 'Put leftovers in the fridge within 2 hours.'),
+          cookSafetyBox('Food safety', s.note),
+          s.honey && cookSafetyBox('Honey and babies under 12 months', 'Do not give honey (raw, pasteurised or cooked) to babies under 12 months — infant botulism risk.'),
+          cookSafetyBox('Leftovers and reheating', s.leftoversNote),
           h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn primary big', onclick: leave }, icon('check'), 'Finish'))));
     } else {
       var linked = r.metric_ingredients.map(function (ing, i) { return st.linked_ingredients.indexOf(ing.item) !== -1 ? tick('i' + i, scaled[i], ing.item, '') : null; }).filter(Boolean);
@@ -463,13 +505,14 @@
         h('div', {},
           h('h1', { id: 'cookTitle', tabindex: '-1' }, heading(st.title)),
           h('p', { class: 'cook-text' }, st.instruction),
+          cookSafetyBox('Food safety', st.safety_note),
           Math.abs(mult - 1) > 0.001 && C.hasFixedAmount(st.instruction) && fixedNote(r),
           r.timers.filter(function (t) { return t.step_number === st.step_number; }).map(function (t) { return timerButton(r, t); })),
-        linked.length ? h('aside', {}, h('h2', {}, 'For this step'), h('ul', { class: 'ticks' }, linked)) : null);
+        linked.length ? h('aside', { class: 'step-ings' }, h('h2', {}, 'For this step'), h('ul', { class: 'ticks' }, linked)) : null);
     }
 
     var drawer = h('dialog', { id: 'drawer', class: 'drawer', 'aria-labelledby': 'drawer-h', onclick: function (e) { if (e.target === drawer) drawer.close(); } },
-      h('div', { class: 'drawer-in' }, h('header', {}, h('h2', { id: 'drawer-h' }, 'Ingredients for ' + C.formatServes(cooking.serves)), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close ingredients', onclick: function () { drawer.close(); } }, icon('x'))), allTicks()));
+      h('div', { class: 'drawer-in' }, h('header', {}, h('h2', { id: 'drawer-h' }, 'Ingredients for ' + C.formatServes(cooking.serves)), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close ingredients', onclick: function () { drawer.close(); } }, icon('x'))), allTicks(), allergenLine(r)));
 
     fill(view, h('div', { class: 'cook', 'data-id': r.id, 'data-step': n },
       h('header', { class: 'cook-top' },
@@ -540,7 +583,6 @@
       if (audio.state === 'suspended') audio.resume().catch(function () {});
     } catch (e) { audio = null; }
   }
-  // Three soft bell notes.
   function chime() {
     if (!audio || audio.state !== 'running') return;
     [523.25, 659.25, 783.99].forEach(function (hz, i) {
@@ -594,13 +636,12 @@
     if (finished.length) {
       finished.forEach(function (t) { t.state = 'done'; t.left = 0; t.rungAt = 0; t.since = Date.now(); });
       $('alarm').textContent = finished.map(function (t) { return t.label; }).join(', ') + ': time is up';
-      if (navigator.vibrate) { try { navigator.vibrate([300, 150, 300]); } catch (e) { /* not allowed yet */ } }
-      timers.sort(function (a, b) { return (b.state === 'done') - (a.state === 'done'); }); // finished ones go first, where they can be seen
+      if (navigator.vibrate) { try { navigator.vibrate([300, 150, 300]); } catch (e) {} }
+      timers.sort(function (a, b) { return (b.state === 'done') - (a.state === 'done'); });
       drawDock();
       $('dock').firstChild.scrollLeft = 0;
       return;
     }
-    // Repeat the chime every 5 seconds for 2 minutes, or until dismissed.
     var ringing = timers.filter(function (t) { return t.state === 'done' && t.since && Date.now() - t.since < 120000; });
     if (ringing.length && ringing.every(function (t) { return Date.now() - t.rungAt > 5000; })) {
       ringing.forEach(function (t) { t.rungAt = Date.now(); });
@@ -678,9 +719,9 @@
   }
 
   function savedView() {
-    var mine = saved.map(recipe);
+    var mine = saved.map(recipe), opts = { swaps: !!prefs.swaps };
     fill(view, mine.length
-      ? h('div', { class: 'saved' }, h('h1', {}, 'Saved dishes'), h('ul', { class: 'cards flat' }, mine.map(function (r) { return card(r, ''); })))
+      ? h('div', { class: 'saved' }, h('h1', {}, 'Saved dishes'), h('ul', { class: 'cards flat' }, mine.map(function (r) { return card(r, '', C.dietWarnings(r, filters.diets, opts)); })))
       : h('div', { class: 'empty' }, h('h1', {}, 'Nothing saved yet'), h('p', {}, 'Tap the bookmark on any dish to keep it here.'), h('a', { class: 'btn primary', href: '#/' }, 'Browse recipes')));
   }
 
@@ -712,7 +753,6 @@
     syncAwake();
   }
 
-  // Redraw the same screen without losing the reader's place or keyboard focus.
   function rerender() {
     var y = window.scrollY, fk = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fk : '';
     render();
@@ -742,7 +782,6 @@
   /* ---------- Install and offline (web only; a double-clicked file is already offline) ---------- */
 
   if (/^https?:$/.test(location.protocol)) {
-    // Added here because browsers log an error for a manifest link on file://
     document.head.appendChild(h('link', { rel: 'manifest', href: 'manifest.webmanifest' }));
     if ('serviceWorker' in navigator) {
       var hadWorker = !!navigator.serviceWorker.controller, reloading = false;

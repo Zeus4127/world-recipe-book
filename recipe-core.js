@@ -7,8 +7,11 @@
 
   var FACTORS = [0.5, 1, 2, 3, 4];
   var MAX_FACTOR = 6;
+  var AU_TSP_ML = 5;
+  var AU_TBSP_ML = 20;
+  var AU_CUP_ML = 250;
 
-  /* ---------- Scaling: same results as scale_recipe() in verify_recipe_engine.py ---------- */
+  /* ---------- Scaling ---------- */
 
   // Python's round() sends exact ties to the even digit; toFixed() sends them up.
   function pyRound(x, digits) {
@@ -42,7 +45,7 @@
     };
   }
 
-  /* ---------- Formatting ---------- */
+  /* ---------- Formatting (Australian 20 mL tbsp, 5 mL tsp, 250 mL cup) ---------- */
 
   function trim(n, digits) { return String(Number(n.toFixed(digits))); }
 
@@ -54,14 +57,25 @@
     return (whole || !frac ? String(whole) : '') + frac;
   }
 
-  // Australian spoons: 1 tbsp = 20 mL, 1 tsp = 5 mL.
-  function spoons(ml) {
-    if (ml < 1 || ml > 100) return '';
-    var q = Math.max(1, Math.round(ml / 1.25)); // quarter teaspoons
-    var approx = q * 1.25;
+  // Australian spoons & cups: 1 tsp = 5 mL, 1 tbsp = 20 mL, 1 cup = 250 mL.
+  function volumeEquiv(ml) {
+    if (ml < 1) return '';
+    if (ml >= 115) {
+      var qCup = Math.max(1, Math.round(ml / (AU_CUP_ML / 4))); // quarter cups (62.5 mL)
+      var approxCup = qCup * (AU_CUP_ML / 4);
+      if (Math.abs(approxCup - ml) / ml <= 0.08) {
+        var cups = qCup / 4;
+        return (Math.abs(approxCup - ml) > 0.001 ? 'about ' : '') + quarters(cups) + (cups <= 1 ? ' cup' : ' cups');
+      }
+      return '';
+    }
+    if (ml > 100) return '';
+    var q = Math.max(1, Math.round(ml / (AU_TSP_ML / 4))); // quarter teaspoons (1.25 mL)
+    var approx = q * (AU_TSP_ML / 4);
     if (Math.abs(approx - ml) / ml > 0.12) return '';
-    var tbsp = Math.floor(q / 16);
-    var tsp = (q - tbsp * 16) / 4;
+    var perTbsp = (AU_TBSP_ML / AU_TSP_ML) * 4; // 16 quarter-tsps per 20 mL AU tbsp
+    var tbsp = Math.floor(q / perTbsp);
+    var tsp = (q - tbsp * perTbsp) / 4;
     var parts = [];
     if (tbsp && (tsp === 2 || tsp === 3)) parts.push(quarters(tbsp + tsp / 4) + ' tbsp');
     else {
@@ -71,23 +85,31 @@
     return (Math.abs(approx - ml) > 0.001 ? 'about ' : '') + parts.join(' + ');
   }
 
-  // main: what to weigh. sub: a kitchen-friendly equivalent, when an honest one exists.
+  // main: what to weigh. sub: an Australian kitchen-friendly equivalent, when an honest one exists.
   function formatAmount(amount, unit, item) {
     var main, sub = '';
     if (unit === 'g' || unit === 'mL') {
       if (amount >= 1000) main = trim(amount / 1000, 2) + (unit === 'g' ? ' kg' : ' L');
       else main = trim(amount, amount < 10 ? 2 : amount < 100 ? 1 : 0) + ' ' + unit;
-      if (unit === 'mL') sub = spoons(amount);
+      if (unit === 'mL') sub = volumeEquiv(amount);
       else if (/^large (fresh )?eggs\b/i.test(item || '')) {
-        var eggs = quarters(amount / 55); // the seed weighs a large egg at 55 g without shell
-        sub = 'about ' + eggs + (eggs === '1' || eggs === '½' || eggs === '¾' ? ' egg' : ' eggs');
+        var rawEggs = amount / 55; // seed weighs a large AU egg at 55 g without shell
+        if (rawEggs >= 0.2) {
+          var eggs = quarters(Math.max(0.25, rawEggs));
+          sub = 'about ' + eggs + (rawEggs <= 1.12 ? ' egg' : ' eggs');
+        }
       }
     } else if (unit === 'pinch') {
-      main = quarters(amount) + (amount === 1 ? ' pinch' : ' pinches');
+      if (amount < 0.25) main = amount < 0.1 ? 'tiny pinch' : '⅛ pinch';
+      else main = quarters(amount) + (amount <= 1 ? ' pinch' : ' pinches');
     } else {
-      // whole, clove, leaf, stalk, sheet: the ingredient name already says which
-      main = quarters(amount);
-      if (Math.abs(Math.round(amount * 4) / 4 - amount) > 0.001) main = 'about ' + main;
+      // whole, clove, leaf, stalk, sheet: never display 0 for a positive amount
+      var roundedQ = Math.round(amount * 4) / 4;
+      if (roundedQ <= 0) main = 'about ⅛';
+      else {
+        main = quarters(amount);
+        if (Math.abs(roundedQ - amount) > 0.001) main = 'about ' + main;
+      }
     }
     return { main: main, sub: sub };
   }
@@ -112,9 +134,7 @@
 
   function totalMinutes(r) { return r.prep_min + r.cook_min + r.rest_or_chill_min; }
 
-  /* ---------- Waiting time ----------
-     What rest_or_chill_min is made of, so a long soak or chill is never a surprise.
-     Each list adds up to rest_or_chill_min; the verifier checks it. Other dishes simply rest. */
+  /* ---------- Waiting time ---------- */
   var WAITS = {
     'au-classic-pavlova-passionfruit-curd': [['Cool', 180]],
     'it-authentic-tiramisu': [['Chill', 360]],
@@ -130,7 +150,6 @@
     if (Object.prototype.hasOwnProperty.call(WAITS, recipe.id)) return WAITS[recipe.id].map(function (w) { return { label: w[0], min: w[1] }; });
     return recipe.rest_or_chill_min > 0 ? [{ label: 'Rest', min: recipe.rest_or_chill_min }] : [];
   }
-  // For cards: "5 hr 8 min, with 4 hr soaking".
   var DOING = { Cool: 'cooling', Chill: 'chilling', Soak: 'soaking', Marinate: 'marinating', Rise: 'rising', Rest: 'resting', Freeze: 'freezing' };
   function timeSummary(recipe) {
     var long = waits(recipe).filter(function (w) { return w.min >= 60; })
@@ -138,121 +157,311 @@
     return formatMinutes(totalMinutes(recipe)) + (long.length ? ', with ' + long.join(' and ') : '');
   }
 
-  /* ---------- To serve with ----------
-     Sides the method mentions without an amount. `quote` must appear word for word in a step. */
-  var SERVE_WITH = {
-    'it-four-hour-bolognese-ragu': [{ item: 'Egg tagliatelle', quote: 'cooked egg tagliatelle' }, { item: 'Parmigiano', quote: 'grated Parmigiano' }],
-    'jp-golden-chicken-katsu-curry': [{ item: 'Short-grain rice', quote: 'HALF-on-rice' }],
-    'th-charred-wok-pad-see-ew': [{ item: 'Lime', quote: 'serve hot with lime' }, { item: 'Chilli vinegar', quote: 'chilli vinegar' }],
-    'mx-smoky-chicken-tinga': [{ item: 'Corn tortillas (labelled gluten-free if you need it)', quote: 'warm corn tortillas' }, { item: 'Avocado', quote: 'avocado and lime' }, { item: 'Lime', quote: 'avocado and lime' }],
-    'kr-kimchi-jjigae-comfort-stew': [{ item: 'Short-grain rice', quote: 'steamed short-grain rice' }],
-    'kr-beef-bulgogi-bowl': [{ item: 'Short-grain rice', quote: 'bowls of steamed rice' }, { item: 'Cucumber or kimchi', quote: 'cucumber slices or kimchi' }],
-    'lb-spiced-lamb-kofta': [{ item: 'Flatbread', quote: 'warm flatbread, hummus' }, { item: 'Hummus', quote: 'warm flatbread, hummus' }, { item: 'Parsley and onion salad', quote: 'parsley-onion salad' }]
-  };
+  /* ---------- To serve with (from recipe seed) ---------- */
+  function serveWithEntries(recipe) {
+    return Array.isArray(recipe.serve_with) ? recipe.serve_with : [];
+  }
   function serveWith(recipe) {
-    return Object.prototype.hasOwnProperty.call(SERVE_WITH, recipe.id) ? SERVE_WITH[recipe.id].map(function (x) { return x.item; }) : [];
+    return serveWithEntries(recipe).map(function (x) { return x.item; });
   }
 
-  /* ---------- Allergens ----------
-     The seed's own list, plus a word check of everything the reader could put in the pan:
-       dish      ingredient names, prep notes and sides
-       michelin  the three chef upgrades
-       swaps     the "where to buy and swaps" text
-     The word check is a safety net, not an allergy guarantee, so it leans towards warning. */
+  /* ---------- Allergens: ONE ingredient dictionary + exact FSANZ PEAL names ----------
+     Never typed by hand on dishes, ingredients, sides, swaps or Chef Mode tips.
+     Every reference resolves through the canonical ingredient dictionary.
+     A dish passes 'No X' only if nothing in its ingredients, sides OR Chef Mode tips
+     contains X or varies by brand for X (and swaps too when swaps are switched on). */
 
+  var TREE_NUT_ALLERGENS = ['almond', 'brazil_nut', 'cashew', 'hazelnut', 'macadamia', 'pecan', 'pine_nut', 'pistachio', 'walnut'];
   var ALLERGEN_NAMES = {
-    gluten: 'gluten', dairy: 'dairy', egg: 'egg', fish: 'fish', crustacean: 'crustacean', soy: 'soy', sesame: 'sesame',
-    peanut: 'peanut', tree_nut: 'tree nuts', sulphites: 'sulphites', lupin: 'lupin', mollusc: 'mollusc', celery: 'celery', mustard: 'mustard'
+    wheat: 'wheat', gluten: 'gluten', milk: 'milk', egg: 'egg',
+    fish: 'fish', crustacean: 'crustacean', mollusc: 'mollusc',
+    soy: 'soy', sesame: 'sesame', peanut: 'peanut', lupin: 'lupin', sulphites: 'sulphites',
+    almond: 'almond', brazil_nut: 'Brazil nut', cashew: 'cashew', hazelnut: 'hazelnut',
+    macadamia: 'macadamia', pecan: 'pecan', pine_nut: 'pine nut', pistachio: 'pistachio', walnut: 'walnut',
+    celery: 'celery', mustard: 'mustard'
   };
-  // [allergen, words that mean it, phrases to ignore first]
-  var ALLERGEN_RULES = [
-    // Most hing (asafoetida) sold in shops is cut with wheat flour, so it always warns, even where the recipe asks for gluten-free.
-    ['gluten', /\b(wheat|wheaten|barley|malt|oat|(?:plain|bread|strong) flour|bread mix|panko|breadcrumbs?|filo|spaghetti|pasta|tagliatelle|savoiardi|flatbreads?|pita|semolina|couscous|bulgur|soy sauce|regular soy|kecap manis|oyster sauce|gochujang|miso|curry roux|ramen|worcestershire|tonkatsu|cornflour|asafoetida|hing)\b/i,
-      /\bnot (?:standard )?wheaten cornflour|\bgluten[- ]free (?:maize )?cornflour|\bzero wheat flour/gi],
-    ['dairy', /\b(butter|cream|milk|yoghurt|cheese|mascarpone|ricotta|feta|paneer|ghee|parmesan|pecorino|parmigiano|dark chocolate)\b/i,
-      /\bcoconut (?:milk or cream|cream\/milk|cream|milk)|\bcream of tartar|\bnot butter|\bdairy-free (?:70% )?dark chocolate|\bcocoa butter/gi],
-    ['egg', /\b(eggs?|yolks?|meringue|mayonnaise)\b/i, /\begg-free|\bzero egg/gi],
-    ['fish', /\b(fish|barramundi|snapper|tuna|anchov(?:y|ies)|worcestershire|kimchi|dashi)\b/i],
-    ['crustacean', /\b(shrimps?|prawns?|crab|green curry paste|kimchi)\b/i],
-    ['mollusc', /\b(oysters?|mussels?|squid|scallops?|clams?)\b/i, /\bsquid brand/gi],
-    ['soy', /\b(soy|soya|tofu|miso|kecap manis|gochujang|curry roux|tonkatsu|dark chocolate)\b/i],
-    ['sesame', /\b(sesame|tahini|hummus)\b/i],
-    ['peanut', /\bpeanuts?\b/i],
-    ['tree_nut', /\b(cashews?|almonds?|walnuts?|hazelnuts?|pistachios?|pine nuts?)\b/i],
-    ['sulphites', /\b(wine|shiraz|cabernet|merlot|pinot|marsala|brandy|cognac|mirin)\b/i, /\bwine vinegar/gi]
-  ];
-  // Extra allergens that packets must name in the EU and UK but not in Australia.
-  var EU_RULES = [['celery', /\bcelery\b/i], ['mustard', /\bmustard\b/i]];
+  var FSANZ_ALLERGENS = ['wheat', 'gluten', 'milk', 'egg', 'fish', 'crustacean', 'mollusc', 'soy', 'sesame', 'peanut']
+    .concat(TREE_NUT_ALLERGENS, ['sulphites', 'lupin']);
+  var EU_EXTRA_ALLERGENS = ['celery', 'mustard'];
+  var ALLERGEN_DISCLAIMER = 'Always read packet labels — brands vary. This is a kitchen guide, not medical advice.';
 
-  // sources: [{ name, text }]. Returns [{ allergen, because: [name, ...] }], leaving out allergens in `known`.
-  function scanAllergens(sources, known, rules) {
+  var _dictionary = null;
+  var _safetyCatalog = null;
+
+  function setDictionary(dict, catalog) {
+    if (dict) _dictionary = dict.ingredients ? dict.ingredients : dict;
+    if (catalog) _safetyCatalog = catalog;
+  }
+
+  function getDictionary(opts) {
+    if (opts && opts.dict) return opts.dict.ingredients ? opts.dict.ingredients : opts.dict;
+    if (_dictionary) return _dictionary;
+    if (typeof window !== 'undefined' && window.WRB_DATA && window.WRB_DATA.ingredient_dictionary) {
+      _dictionary = window.WRB_DATA.ingredient_dictionary;
+      return _dictionary;
+    }
+    if (typeof require === 'function') {
+      try {
+        var d = require('./ingredients_dictionary.json');
+        _dictionary = d.ingredients ? d.ingredients : d;
+        return _dictionary;
+      } catch (e) { /* ignore */ }
+    }
+    throw new Error('Ingredient dictionary is not loaded.');
+  }
+
+  function getSafetyCatalog(opts) {
+    if (opts && opts.catalog) return opts.catalog;
+    if (_safetyCatalog) return _safetyCatalog;
+    if (typeof window !== 'undefined' && window.WRB_DATA && window.WRB_DATA.safety_rules_catalog) {
+      _safetyCatalog = window.WRB_DATA.safety_rules_catalog;
+      return _safetyCatalog;
+    }
+    if (typeof require === 'function') {
+      try {
+        var s = require('./recipes_10_countries_seed.json');
+        _safetyCatalog = s.safety_rules_catalog || {};
+        return _safetyCatalog;
+      } catch (e) { /* ignore */ }
+    }
+    return {};
+  }
+
+  function lookupDict(dict, id) {
+    if (!id || !Object.prototype.hasOwnProperty.call(dict, id)) {
+      throw new Error('Ingredient missing from dictionary: ' + id);
+    }
+    return dict[id];
+  }
+
+  function upgradesOf(recipe) {
+    return Array.isArray(recipe.chef_mode_upgrades) ? recipe.chef_mode_upgrades : [];
+  }
+
+  function addMap(map, allergen, label) {
+    if (!map[allergen]) map[allergen] = [];
+    if (map[allergen].indexOf(label) === -1) map[allergen].push(label);
+  }
+
+  function collectChoiceEntries(items, dict, defField, vbbField, allowOrder, defMap, chkMap) {
+    items.forEach(function (item) {
+      var ids = [item.dict_id].concat(Array.isArray(item.alt_dict_ids) ? item.alt_dict_ids : []);
+      var entries = ids.map(function (id) { return lookupDict(dict, id); });
+      allowOrder.forEach(function (a) {
+        var allHaveDef = entries.every(function (en) { return (en[defField] || []).indexOf(a) !== -1; });
+        if (allHaveDef) {
+          entries.forEach(function (en) { addMap(defMap, a, en.name); });
+        } else {
+          entries.forEach(function (en) {
+            if ((en[defField] || []).indexOf(a) !== -1 || (en[vbbField] || []).indexOf(a) !== -1) {
+              addMap(chkMap, a, en.name);
+            }
+          });
+        }
+      });
+    });
+  }
+
+  function collectIdList(pairs, dict, defField, vbbField, allowOrder, defMap, chkMap, skipChkIds) {
+    pairs.forEach(function (pair) {
+      var en = lookupDict(dict, pair.id);
+      var label = pair.label || en.name;
+      (en[defField] || []).forEach(function (a) {
+        if (allowOrder.indexOf(a) !== -1) addMap(defMap, a, label);
+      });
+      (en[vbbField] || []).forEach(function (a) {
+        if (allowOrder.indexOf(a) !== -1 && !(skipChkIds && skipChkIds[pair.id])) addMap(chkMap, a, label);
+      });
+    });
+  }
+
+  function singleMapEntries(map, excludeSet, order) {
     var out = [];
-    rules.forEach(function (rule) {
-      if (known.indexOf(rule[0]) !== -1) return;
-      var because = sources.filter(function (s) { return rule[1].test(rule[2] ? s.text.replace(rule[2], ' ') : s.text); })
-        .map(function (s) { return s.name; });
-      if (because.length) out.push({ allergen: rule[0], because: because });
+    order.forEach(function (a) {
+      if (excludeSet && excludeSet.indexOf(a) !== -1) return;
+      if (map[a] && map[a].length) out.push({ allergen: a, because: map[a].slice(), checkLabel: false });
     });
     return out;
   }
 
-  // opts: { chef, swaps } say which options the reader has switched on; those count as part of the dish in `all`.
+  // A Chef Mode or Swap allergen (definite OR varies_by_brand) ALWAYS shows its own warning,
+  // even if the base recipe already says 'check the label' for it. Only skip if already definite in base.
+  function buildExtraWarnings(defMap, chkMap, baseDefIds, order) {
+    var out = [];
+    order.forEach(function (a) {
+      var def = defMap[a] || [], chk = chkMap[a] || [];
+      if (def.length) {
+        if (baseDefIds.indexOf(a) !== -1) return; // already definitely in base dish
+        var because = def.slice();
+        chk.forEach(function (n) { if (because.indexOf(n) === -1) because.push(n); });
+        out.push({ allergen: a, because: because, checkLabel: false });
+      } else if (chk.length) {
+        if (baseDefIds.indexOf(a) !== -1) return; // only skip if already definitely in base dish
+        out.push({ allergen: a, because: chk.slice(), checkLabel: true });
+      }
+    });
+    return out;
+  }
+
+  function allKeysFromMaps(maps, order) {
+    var out = [];
+    order.forEach(function (a) {
+      if (maps.some(function (m) { return m[a] && m[a].length; })) out.push(a);
+    });
+    return out;
+  }
+
+  // opts: { swaps, dict }
+  // Per R4 filter rule: a dish passes 'No X' only if NOTHING in its ingredients, sides, or Chef Mode tips
+  // contains X or varies by brand for X (plus swaps when opts.swaps is true).
   function allergenCheck(recipe, opts) {
     opts = opts || {};
+    var dict = getDictionary(opts);
+    var ings = recipe.metric_ingredients || [];
+    var sides = serveWithEntries(recipe);
+    var upgs = upgradesOf(recipe);
+    var baseSources = ings.concat(sides);
+    var baseDictIds = {};
+    baseSources.forEach(function (i) {
+      baseDictIds[i.dict_id] = true;
+      (i.alt_dict_ids || []).forEach(function (id) { baseDictIds[id] = true; });
+    });
+
+    var chefPairs = [];
+    upgs.forEach(function (u) {
+      (u.dict_ids || []).forEach(function (id) {
+        var en = lookupDict(dict, id);
+        chefPairs.push({ id: id, label: en.name + ' (' + u.technique_name + ')' });
+      });
+    });
+
+    var swapPairs = [];
+    ings.forEach(function (i) {
+      (i.swap_dict_ids || []).forEach(function (id) {
+        var en = lookupDict(dict, id);
+        swapPairs.push({ id: id, label: en.name });
+      });
+    });
+
+    function buildFor(allowOrder, defField, vbbField) {
+      var baseDefMap = {}, baseChkMap = {};
+      collectChoiceEntries(baseSources, dict, defField, vbbField, allowOrder, baseDefMap, baseChkMap);
+      var definite = singleMapEntries(baseDefMap, [], allowOrder);
+      var definiteIds = definite.map(function (x) { return x.allergen; });
+      var checkLabel = singleMapEntries(baseChkMap, definiteIds, allowOrder).map(function (x) {
+        return { allergen: x.allergen, because: x.because, checkLabel: true };
+      });
+      var baseIds = definiteIds.concat(checkLabel.map(function (x) { return x.allergen; }));
+
+      var chefDefMap = {}, chefChkMap = {};
+      collectIdList(chefPairs, dict, defField, vbbField, allowOrder, chefDefMap, chefChkMap, baseDictIds);
+      var chef = buildExtraWarnings(chefDefMap, chefChkMap, definiteIds, allowOrder);
+
+      var swapDefMap = {}, swapChkMap = {};
+      collectIdList(swapPairs, dict, defField, vbbField, allowOrder, swapDefMap, swapChkMap, baseDictIds);
+      var swaps = buildExtraWarnings(swapDefMap, swapChkMap, definiteIds, allowOrder);
+
+      // Filter-blocking allergens ALWAYS include every base ingredient, optional alt, side, and Chef Mode tip
+      // (definite AND varies_by_brand), plus swaps when opts.swaps is switched on. No exceptions.
+      var filterMaps = [baseDefMap, baseChkMap, chefDefMap, chefChkMap];
+      if (opts.swaps) filterMaps.push(swapDefMap, swapChkMap);
+      var filterAll = allKeysFromMaps(filterMaps, allowOrder);
+
+      return { definite: definite, checkLabel: checkLabel, baseIds: baseIds, chef: chef, swaps: swaps, filterAll: filterAll };
+    }
+
+    var fsanz = buildFor(FSANZ_ALLERGENS, 'allergens', 'varies_by_brand');
+    var eu = buildFor(EU_EXTRA_ALLERGENS, 'eu_allergens', 'eu_varies_by_brand');
     var id = function (x) { return x.allergen; };
-    var listed = recipe.allergens.filter(function (a) { return a !== 'none'; });
-    var dish = recipe.metric_ingredients.map(function (i) { return { name: i.item, text: i.item + '. ' + i.prep_note }; })
-      .concat(serveWith(recipe).map(function (x) { return { name: x, text: x }; }));
-    var chef = recipe.michelin_3star_secrets.map(function (s) { return { name: s.technique_name, text: s.technique_name + '. ' + s.chef_upgrade }; });
-    var swap = recipe.metric_ingredients.map(function (i) { return { name: i.item, text: i.au_supermarket_swap }; });
-    var extra = scanAllergens(dish, listed, ALLERGEN_RULES);
-    var base = listed.concat(extra.map(id));
-    var michelin = scanAllergens(chef, base, ALLERGEN_RULES);
-    var swaps = scanAllergens(swap, base, ALLERGEN_RULES);
-    var all = base.concat(opts.chef ? michelin.map(id) : [], opts.swaps ? swaps.map(id) : []);
     return {
-      listed: listed, extra: extra, michelin: michelin, swaps: swaps,
-      all: all.filter(function (a, i) { return all.indexOf(a) === i; }),
-      eu: { dish: scanAllergens(dish, [], EU_RULES), swaps: scanAllergens(swap, [], EU_RULES), michelin: scanAllergens(chef, [], EU_RULES) }
+      definite: fsanz.definite,
+      checkLabel: fsanz.checkLabel,
+      listed: fsanz.definite.map(id),
+      chef: fsanz.chef,
+      swaps: fsanz.swaps,
+      all: fsanz.filterAll,
+      eu: {
+        definite: eu.definite,
+        checkLabel: eu.checkLabel,
+        chef: eu.chef,
+        swaps: eu.swaps
+      }
     };
   }
 
-  var MEAT = /\b(chicken|duck|beef|pork|lamb|bacon|pancetta|fish|barramundi|anchov(?:y|ies)|oyster|shrimp|gelatine)\b/i;
-  function isMeatFree(recipe) {
-    return !recipe.metric_ingredients.some(function (i) { return MEAT.test(i.item); });
+  function isMeatFree(recipe, opts) {
+    opts = opts || {};
+    var dict = getDictionary(opts);
+    var ids = [];
+    (recipe.metric_ingredients || []).forEach(function (i) {
+      ids.push(i.dict_id);
+      if (Array.isArray(i.alt_dict_ids)) ids = ids.concat(i.alt_dict_ids);
+      if (opts.swaps && Array.isArray(i.swap_dict_ids)) ids = ids.concat(i.swap_dict_ids);
+    });
+    serveWithEntries(recipe).forEach(function (s) {
+      ids.push(s.dict_id);
+      if (Array.isArray(s.alt_dict_ids)) ids = ids.concat(s.alt_dict_ids);
+    });
+    upgradesOf(recipe).forEach(function (u) {
+      if (Array.isArray(u.dict_ids)) ids = ids.concat(u.dict_ids);
+    });
+    return !ids.some(function (id) { return lookupDict(dict, id).meat === true; });
   }
-  // Traditional versions of these cheeses are set with rennet from calves, lambs or kids.
-  function rennetCheeses(recipe) {
-    return recipe.metric_ingredients.filter(function (i) { return /pecorino|parmigiano|parmesan|feta|kefalotyri/i.test(i.item); }).map(function (i) { return i.item; });
+
+  function rennetCheeses(recipe, opts) {
+    opts = opts || {};
+    var dict = getDictionary(opts);
+    var out = [];
+    function checkEntry(id) {
+      var en = lookupDict(dict, id);
+      if (en.animal_rennet === true && out.indexOf(en.name) === -1) out.push(en.name);
+    }
+    (recipe.metric_ingredients || []).forEach(function (i) {
+      checkEntry(i.dict_id);
+      (i.alt_dict_ids || []).forEach(checkEntry);
+      if (opts.swaps) (i.swap_dict_ids || []).forEach(checkEntry);
+    });
+    serveWithEntries(recipe).forEach(function (s) {
+      checkEntry(s.dict_id);
+      (s.alt_dict_ids || []).forEach(checkEntry);
+    });
+    upgradesOf(recipe).forEach(function (u) {
+      (u.dict_ids || []).forEach(checkEntry);
+    });
+    return out;
   }
 
   var DIETS = [
     { id: 'meatfree', label: 'Meat-free' },
-    { id: 'gluten', label: 'No gluten', avoid: ['gluten'] },
-    { id: 'dairy', label: 'No dairy', avoid: ['dairy'] },
+    { id: 'gluten', label: 'No gluten', avoid: ['wheat', 'gluten'] },
+    { id: 'dairy', label: 'No dairy', avoid: ['milk'] },
     { id: 'egg', label: 'No egg', avoid: ['egg'] },
-    { id: 'nuts', label: 'No nuts', avoid: ['tree_nut', 'peanut'] },
+    { id: 'nuts', label: 'No nuts', avoid: ['peanut'].concat(TREE_NUT_ALLERGENS) },
     { id: 'soy', label: 'No soy', avoid: ['soy'] },
     { id: 'sesame', label: 'No sesame', avoid: ['sesame'] },
     { id: 'seafood', label: 'No seafood', avoid: ['fish', 'crustacean', 'mollusc'] }
   ];
   function dietAvoids(diet) { return DIETS.filter(function (d) { return d.id === diet; })[0].avoid || []; }
+
   function matchesDiet(recipe, diet, opts) {
-    if (diet === 'meatfree') return isMeatFree(recipe);
+    if (diet === 'meatfree') return isMeatFree(recipe, opts);
     var all = allergenCheck(recipe, opts).all;
     return dietAvoids(diet).every(function (a) { return all.indexOf(a) === -1; });
   }
-  // A dish can pass a filter as written while an upgrade or swap would break it. These lines go on its card.
-  function dietWarnings(recipe, diets) {
-    var out = [], a = allergenCheck(recipe);
-    var names = function (list, avoid) {
-      return list.filter(function (x) { return avoid.indexOf(x.allergen) !== -1; }).map(function (x) { return ALLERGEN_NAMES[x.allergen]; });
-    };
+
+  // A dish passes a filter only when base, sides AND Chef Mode tips are all clear.
+  // Flag swaps or animal rennet clearly on the card.
+  function dietWarnings(recipe, diets, opts) {
+    opts = opts || {};
+    var out = [], a = allergenCheck(recipe, opts);
     var avoid = diets.reduce(function (l, d) { return l.concat(dietAvoids(d)); }, []);
-    var chef = names(a.michelin, avoid), swap = names(a.swaps, avoid);
-    if (chef.length) out.push('Michelin upgrade adds ' + chef.join(', '));
+    var swap = a.swaps.filter(function (x) { return avoid.indexOf(x.allergen) !== -1; })
+      .map(function (x) { return ALLERGEN_NAMES[x.allergen] + (x.checkLabel ? ' (check the label)' : ''); });
     if (swap.length) out.push('A swap can add ' + swap.join(', '));
-    if (diets.indexOf('meatfree') !== -1 && isMeatFree(recipe) && rennetCheeses(recipe).length) out.push('Cheese may use animal rennet');
+    if (diets.indexOf('meatfree') !== -1 && !opts.swaps && isMeatFree(recipe, opts) && !isMeatFree(recipe, { swaps: true, dict: opts.dict })) {
+      out.push('A swap can add meat or seafood');
+    }
+    if (diets.indexOf('meatfree') !== -1 && isMeatFree(recipe, opts) && rennetCheeses(recipe, opts).length) out.push('Cheese may use animal rennet — check the label');
     return out;
   }
 
@@ -285,7 +494,7 @@
         ['Ingredient', r.metric_ingredients.map(function (i) { return i.item; }), 5],
         ['', [CATEGORY[r.category] || '', SLOT[r.meal_slot] || '', DIFFICULTY[r.difficulty] || ''], 4],
         ['', DIETS.filter(function (d) { return matchesDiet(r, d.id, { chef: true, swaps: true }); }).map(function (d) { return d.label; }), 4],
-        ['Technique', r.michelin_3star_secrets.map(function (s) { return s.technique_name; }), 3],
+        ['Technique', upgradesOf(r).map(function (s) { return s.technique_name; }), 3],
         ['Step', r.mums_comfort_steps.map(function (s) { return s.title; }), 3],
         ['Equipment', r.equipment_needed, 2],
         ['', [r.zero_jargon_summary], 2]
@@ -372,19 +581,74 @@
     return tips;
   }
 
-  // The few amounts that cannot follow the scaler are marked "at 1x base" in the recipe text.
   function hasFixedAmount(text) { return /\bat 1x base\b/i.test(text); }
 
-  /* ---------- Food safety ---------- */
+  /* ---------- Food safety (rule-driven from ingredient dictionary & step triggers) ---------- */
 
-  function safety(recipe) {
+  function deriveSafetyRules(recipe, opts) {
+    var dict = getDictionary(opts);
+    var catalog = getSafetyCatalog(opts);
+    var triggers = {};
+    function mark(list) { (list || []).forEach(function (tr) { triggers[tr] = true; }); }
+    function checkId(id) { mark(lookupDict(dict, id).safety_triggers); }
+    (recipe.metric_ingredients || []).forEach(function (i) {
+      checkId(i.dict_id);
+      (i.alt_dict_ids || []).forEach(checkId);
+      (i.swap_dict_ids || []).forEach(checkId);
+    });
+    serveWithEntries(recipe).forEach(function (s) {
+      checkId(s.dict_id);
+      (s.alt_dict_ids || []).forEach(checkId);
+    });
+    upgradesOf(recipe).forEach(function (u) {
+      (u.dict_ids || []).forEach(checkId);
+    });
+    var stepTrigs = { always: true };
+    ((recipe.internal_temps_c && recipe.internal_temps_c.step_triggers) || []).forEach(function (st) { stepTrigs[st] = true; });
+
+    var rules = [];
+    Object.keys(catalog).forEach(function (rid) {
+      var def = catalog[rid];
+      var hitIng = (def.by_ingredient_trigger || []).some(function (x) { return triggers[x]; });
+      var hitStep = (def.by_step_trigger || []).some(function (x) { return stepTrigs[x]; });
+      if (hitIng || hitStep) rules.push(rid);
+    });
+    return rules;
+  }
+
+  function safety(recipe, opts) {
     var t = recipe.internal_temps_c;
     var ceiling = /at or below/i.test(t.probe_location);
     var cooled = waits(recipe).map(function (w) { return w.label; }).filter(function (l) { return l === 'Cool' || l === 'Chill'; });
     var chilled = t.rest_min >= 60 && cooled.length > 0;
     var meat = ['poultry', 'ground_meat', 'whole_red_meat', 'pork_whole', 'seafood'].indexOf(recipe.protein_type) !== -1;
-    return { target: t.target_c, min: t.min_safe_c, ceiling: ceiling, probe: t.probe_location, rest: t.rest_min, restLabel: chilled ? cooled.join(' and ').replace('and Chill', 'and chill') : 'Rest', meat: meat,
-      egg: t.raw_egg_safety_required === true && recipe.metric_ingredients.some(function (i) { return /\beggs?\b/i.test(i.item); }), note: t.safety_note };
+    var catalog = getSafetyCatalog(opts);
+    var derived = Object.keys(catalog).length ? deriveSafetyRules(recipe, opts) : [];
+    var rules = derived.length ? derived : (Array.isArray(t.safety_rules) ? t.safety_rules : []);
+    var bigPot = rules.indexOf('R-COOLING') !== -1;
+    var leftoversNote = (bigPot ? 'Divide big pots into shallow containers so food cools from 60 °C to 21 °C within 2 hours, then to 5 °C or below within 4 hours. ' : '') +
+      'Refrigerate leftovers at 5 °C or below within 2 hours' + (t.storage_window ? ' (eat within ' + t.storage_window + '). ' : '. ') +
+      'Reheat rapidly until steaming hot throughout (at least 75 °C) and reheat once only.';
+    return {
+      target: t.target_c,
+      min: t.min_safe_c,
+      ceiling: ceiling,
+      probe: t.probe_location,
+      rest: t.rest_min,
+      restLabel: chilled ? cooled.join(' and ').replace('and Chill', 'and chill') : 'Rest',
+      meat: meat,
+      egg: rules.indexOf('R-EGG') !== -1,
+      honey: rules.indexOf('R-HONEY') !== -1,
+      rice: rules.indexOf('R-RICE') !== -1,
+      cookedHold: rules.indexOf('R-COOKED-HOLD') !== -1,
+      driedBeans: rules.indexOf('R-DRIED-BEANS') !== -1,
+      garlicOil: rules.indexOf('R-GARLIC-OIL') !== -1,
+      note: t.safety_note,
+      preCook: t.pre_cook_safety || '',
+      storageWindow: t.storage_window || '2–3 days at 5°C or below',
+      rules: rules,
+      leftoversNote: leftoversNote
+    };
   }
 
   /* ---------- Shopping list ---------- */
@@ -412,7 +676,6 @@
   }
   function aisleIsConfident(item) { return aisleFor(item) !== 'Fruit and veg' || FRESH.test(item); }
 
-  // "(for the toum)" and similar only matter while cooking.
   function tidyName(item) {
     if (/kimchi$/i.test(item)) return item + ', with its brine';
     return item.replace(/\s*\((?:for |cold|minced|slivered|separated|grated|thinly|unshaken|chilled|starch|sweet rice)[^)]*\)/i, '');
@@ -423,14 +686,13 @@
     return k + '|' + unit;
   }
 
-  // picks: { recipeId: servings }. The list is always worked out fresh, so nothing doubles up.
   function shoppingList(recipes, picks) {
     var byKey = {}, order = [], serve = [];
     recipes.forEach(function (r) {
       if (!Object.prototype.hasOwnProperty.call(picks, r.id)) return;
       var mult = picks[r.id] / r.servings;
       scaleRecipe(r, mult).ingredients.forEach(function (i) {
-        if (/^(ice-cold |warm )?water\b|^kimchi brine/i.test(i.item)) return; // tap water, and brine from the kimchi jar
+        if (/^(ice-cold |warm )?water\b|^kimchi brine/i.test(i.item)) return;
         var key = mergeKey(i.item, i.unit);
         if (!byKey[key]) {
           byKey[key] = { key: key, item: tidyName(i.item), unit: i.unit, amount: 0, from: [] };
@@ -450,7 +712,6 @@
       var it = byKey[key], a = aisleFor(it.item);
       groups.filter(function (g) { return g.aisle === a; })[0].items.push(it);
     });
-    // Walk order: fresh food first, freezer and bottle shop last.
     var walk = ['Fruit and veg', 'Meat and seafood', 'Dairy and eggs', 'Bakery', 'Pantry', 'Canned and stock', 'Asian and world foods', 'Oils, sauces and vinegars', 'Spices and seasoning', 'Baking', 'Freezer', 'Bottle shop'];
     groups.sort(function (a, b) { return walk.indexOf(a.aisle) - walk.indexOf(b.aisle); });
     if (serve.length) groups.push({ aisle: 'To serve with', items: serve });
@@ -473,11 +734,17 @@
   }
 
   return {
-    FACTORS: FACTORS, MAX_FACTOR: MAX_FACTOR, TIMES: TIMES, DIETS: DIETS, DIFFICULTY: DIFFICULTY, CATEGORY: CATEGORY, SLOT: SLOT,
-    ALLERGEN_NAMES: ALLERGEN_NAMES, ALLERGEN_RULES: ALLERGEN_RULES, SERVE_WITH: SERVE_WITH, WAITS: WAITS,
-    pyRound: pyRound, scaleRecipe: scaleRecipe, formatAmount: formatAmount, formatServes: formatServes, formatMinutes: formatMinutes,
-    formatClock: formatClock, totalMinutes: totalMinutes, waits: waits, timeSummary: timeSummary, serveWith: serveWith, allergenCheck: allergenCheck, isMeatFree: isMeatFree,
-    matchesDiet: matchesDiet, dietWarnings: dietWarnings, rennetCheeses: rennetCheeses, scanAllergens: scanAllergens, buildIndex: buildIndex, search: search, applyFilters: applyFilters, scalingTips: scalingTips,
-    hasFixedAmount: hasFixedAmount, safety: safety, aisleFor: aisleFor, aisleIsConfident: aisleIsConfident, shoppingList: shoppingList, shoppingText: shoppingText
+    FACTORS: FACTORS, MAX_FACTOR: MAX_FACTOR, AU_TSP_ML: AU_TSP_ML, AU_TBSP_ML: AU_TBSP_ML, AU_CUP_ML: AU_CUP_ML,
+    TIMES: TIMES, DIETS: DIETS, DIFFICULTY: DIFFICULTY, CATEGORY: CATEGORY, SLOT: SLOT,
+    TREE_NUT_ALLERGENS: TREE_NUT_ALLERGENS, ALLERGEN_NAMES: ALLERGEN_NAMES, FSANZ_ALLERGENS: FSANZ_ALLERGENS,
+    EU_EXTRA_ALLERGENS: EU_EXTRA_ALLERGENS, ALLERGEN_DISCLAIMER: ALLERGEN_DISCLAIMER, WAITS: WAITS,
+    setDictionary: setDictionary, deriveSafetyRules: deriveSafetyRules,
+    pyRound: pyRound, scaleRecipe: scaleRecipe, volumeEquiv: volumeEquiv, formatAmount: formatAmount,
+    formatServes: formatServes, formatMinutes: formatMinutes, formatClock: formatClock, totalMinutes: totalMinutes,
+    waits: waits, timeSummary: timeSummary, serveWithEntries: serveWithEntries, serveWith: serveWith,
+    upgradesOf: upgradesOf, allergenCheck: allergenCheck, isMeatFree: isMeatFree, matchesDiet: matchesDiet,
+    dietWarnings: dietWarnings, rennetCheeses: rennetCheeses, buildIndex: buildIndex, search: search,
+    applyFilters: applyFilters, scalingTips: scalingTips, hasFixedAmount: hasFixedAmount, safety: safety,
+    aisleFor: aisleFor, aisleIsConfident: aisleIsConfident, shoppingList: shoppingList, shoppingText: shoppingText
   };
 });

@@ -3,7 +3,7 @@
    VERSION and FILES are filled in by tools/build.py. */
 'use strict';
 const PREFIX = 'world-recipe-book::';
-const VERSION = '303eebfac227';
+const VERSION = 'e7d400d936ea';
 const FILES = [
   "./",
   "styles.css",
