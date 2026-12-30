@@ -1,0 +1,46 @@
+{
+  "basePath": "/world-recipe-book/",
+  "widths": [
+    390,
+    800,
+    1366
+  ],
+  "requiredPages": [
+    "index.html"
+  ],
+  "minimum": {
+    "files": 40,
+    "textFiles": 35,
+    "links": 60,
+    "pages": 1
+  },
+  "publicPhoneNumbers": {},
+  "scriptFolders": {},
+  "unusedScripts": {},
+  "knownMissing": {},
+  "offlineList": {
+    "minimum": 40,
+    "stamped": "FILES"
+  },
+  "failureTexts": [
+    "That page is not in the book",
+    "The recipes did not load"
+  ],
+  "views": [
+    {
+      "open": [
+        "index.html#/saved",
+        "index.html#/list"
+      ]
+    },
+    {
+      "from": "recipes-data.js",
+      "find": "\"id\":\\s*\"([a-z]{2}-[a-z0-9-]+)\"",
+      "minimum": 30,
+      "open": [
+        "index.html#/dish/{id}",
+        "index.html#/cook/{id}"
+      ]
+    }
+  ]
+}
