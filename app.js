@@ -345,14 +345,17 @@
   function allergenLine(r, compact) {
     var a = C.allergenCheck(r), rennet = C.isMeatFree(r) ? C.rennetCheeses(r, { swaps: !!prefs.swaps }) : [];
     var line = function (cls, label, text) { return text ? h('p', { class: cls }, h('b', {}, label), text) : null; };
+    var ifUse = function (x) { return allergenName(x.allergen) + ' if you use ' + x.because.join(' or '); };
     var euBase = because(a.eu.definite.concat(a.eu.checkLabel));
+    var euChoice = a.eu.ifYouUse.map(ifUse).join('; ');
     var euSwaps = a.eu.swaps.map(function (x) { return allergenName(x.allergen) + ' if you use the swap' + (x.checkLabel ? ' (check the label)' : ''); }).join('; ');
     var euChef = a.eu.chef.map(function (x) { return allergenName(x.allergen) + ' in Chef Mode' + (x.checkLabel ? ' (check the label)' : ''); }).join('; ');
-    var eu = [euBase, euSwaps, euChef].filter(Boolean).join('; ');
-    var hasAnyBase = a.definite.length || a.checkLabel.length;
+    var eu = [euBase, euChoice, euSwaps, euChef].filter(Boolean).join('; ');
+    var hasAnyBase = a.definite.length || a.ifYouUse.length || a.checkLabel.length;
     var hasAnyExtra = a.chef.length || a.swaps.length;
     var block = h('div', { class: 'allergens' },
       a.definite.length ? line('', 'Contains: ', a.definite.map(function (x) { return allergenName(x.allergen); }).join(', ')) : (!hasAnyBase ? line('', 'Allergens: ', hasAnyExtra ? 'none listed in base recipe' : 'none listed for this recipe') : null),
+      line('watch', 'Also contains, depending on your choice: ', a.ifYouUse.map(ifUse).join('; ')),
       line('watch', 'Check the label: ', a.checkLabel.map(function (x) { return allergenName(x.allergen) + ' (' + x.because.join(', ') + ')'; }).join('; ')),
       line('watch', 'Chef Mode adds: ', because(a.chef)),
       line('watch', 'Swaps can add: ', because(a.swaps)),
@@ -360,8 +363,9 @@
       line('', 'Strict vegetarians: ', rennet.length ? 'traditional versions of this cheese use animal rennet. Pick one labelled vegetarian.' : ''),
       h('p', { class: 'hint' }, C.ALLERGEN_DISCLAIMER));
     if (!compact) return block;
-    var sum = a.definite.length
-      ? 'Allergens: ' + a.definite.map(function (x) { return allergenName(x.allergen); }).join(', ') + (a.checkLabel.length || hasAnyExtra || eu || rennet.length ? ' (+ check labels)' : '')
+    var head = a.definite.map(function (x) { return allergenName(x.allergen); }).concat(a.ifYouUse.map(ifUse));
+    var sum = head.length
+      ? 'Allergens: ' + head.join(', ') + (a.checkLabel.length || hasAnyExtra || eu || rennet.length ? ' (+ check labels)' : '')
       : (hasAnyBase || hasAnyExtra || eu || rennet.length ? 'Allergens: check labels' : 'Allergens: none listed');
     return h('details', { class: 'allergen-details' }, h('summary', {}, sum), block);
   }
