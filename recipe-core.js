@@ -243,7 +243,7 @@
     if (map[allergen].indexOf(label) === -1) map[allergen].push(label);
   }
 
-  function collectChoiceEntries(items, dict, defField, vbbField, allowOrder, defMap, chkMap) {
+  function collectChoiceEntries(items, dict, defField, vbbField, allowOrder, defMap, chkMap, choiceMap) {
     items.forEach(function (item) {
       var ids = [item.dict_id].concat(Array.isArray(item.alt_dict_ids) ? item.alt_dict_ids : []);
       var entries = ids.map(function (id) { return lookupDict(dict, id); });
@@ -253,9 +253,9 @@
           entries.forEach(function (en) { addMap(defMap, a, en.name); });
         } else {
           entries.forEach(function (en) {
-            if ((en[defField] || []).indexOf(a) !== -1 || (en[vbbField] || []).indexOf(a) !== -1) {
-              addMap(chkMap, a, en.name);
-            }
+            // A choice that definitely has it is named plainly ('if you use ...') and never repeated as 'check the label'.
+            if ((en[defField] || []).indexOf(a) !== -1) addMap(choiceMap, a, en.name);
+            else if ((en[vbbField] || []).indexOf(a) !== -1) addMap(chkMap, a, en.name);
           });
         }
       });
@@ -344,14 +344,15 @@
     });
 
     function buildFor(allowOrder, defField, vbbField) {
-      var baseDefMap = {}, baseChkMap = {};
-      collectChoiceEntries(baseSources, dict, defField, vbbField, allowOrder, baseDefMap, baseChkMap);
+      var baseDefMap = {}, baseChkMap = {}, baseChoiceMap = {};
+      collectChoiceEntries(baseSources, dict, defField, vbbField, allowOrder, baseDefMap, baseChkMap, baseChoiceMap);
       var definite = singleMapEntries(baseDefMap, [], allowOrder);
       var definiteIds = definite.map(function (x) { return x.allergen; });
       var checkLabel = singleMapEntries(baseChkMap, definiteIds, allowOrder).map(function (x) {
         return { allergen: x.allergen, because: x.because, checkLabel: true };
       });
-      var baseIds = definiteIds.concat(checkLabel.map(function (x) { return x.allergen; }));
+      var ifYouUse = singleMapEntries(baseChoiceMap, definiteIds, allowOrder);
+      var baseIds = allKeysFromMaps([baseDefMap, baseChkMap, baseChoiceMap], allowOrder);
 
       var chefDefMap = {}, chefChkMap = {};
       collectIdList(chefPairs, dict, defField, vbbField, allowOrder, chefDefMap, chefChkMap, baseDictIds);
@@ -363,11 +364,11 @@
 
       // Filter-blocking allergens ALWAYS include every base ingredient, optional alt, side, and Chef Mode tip
       // (definite AND varies_by_brand), plus swaps when opts.swaps is switched on. No exceptions.
-      var filterMaps = [baseDefMap, baseChkMap, chefDefMap, chefChkMap];
+      var filterMaps = [baseDefMap, baseChkMap, baseChoiceMap, chefDefMap, chefChkMap];
       if (opts.swaps) filterMaps.push(swapDefMap, swapChkMap);
       var filterAll = allKeysFromMaps(filterMaps, allowOrder);
 
-      return { definite: definite, checkLabel: checkLabel, baseIds: baseIds, chef: chef, swaps: swaps, filterAll: filterAll };
+      return { definite: definite, ifYouUse: ifYouUse, checkLabel: checkLabel, baseIds: baseIds, chef: chef, swaps: swaps, filterAll: filterAll };
     }
 
     var fsanz = buildFor(FSANZ_ALLERGENS, 'allergens', 'varies_by_brand');
@@ -375,6 +376,7 @@
     var id = function (x) { return x.allergen; };
     return {
       definite: fsanz.definite,
+      ifYouUse: fsanz.ifYouUse,
       checkLabel: fsanz.checkLabel,
       listed: fsanz.definite.map(id),
       chef: fsanz.chef,
@@ -382,6 +384,7 @@
       all: fsanz.filterAll,
       eu: {
         definite: eu.definite,
+        ifYouUse: eu.ifYouUse,
         checkLabel: eu.checkLabel,
         chef: eu.chef,
         swaps: eu.swaps
