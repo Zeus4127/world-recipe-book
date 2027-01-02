@@ -176,6 +176,7 @@ h1:focus, main:focus { outline: none; }
 .ing-name { display: block; font-weight: 600; line-height: 1.35; }
 .ing-note { display: block; font-size: 14.5px; line-height: 1.4; color: var(--ink-2); }
 .ing-note em { color: #7A4E08; font-style: normal; font-weight: 600; }
+.ing-free b { color: var(--ink); }
 .ing-swap { display: block; margin-top: 5px; padding: 7px 10px; border-radius: 4px; background: var(--herb-soft); font-size: 14.5px; line-height: 1.4; }
 .sides p { font-size: 15px; }
 .tips { padding: 14px 16px; background: var(--stone); border-radius: 6px; }
@@ -372,62 +373,61 @@ body[data-route="cook"] .cook-body { padding-bottom: calc(var(--dock-h) + 28px);
 .toast button { flex: none; min-height: 44px; border: 0; background: none; color: #F0C04B; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 body[data-route="cook"] .toast { bottom: calc(var(--dock-h) + 104px); }
 
-/* ---------- one tidy printed page ---------- */
-@page { size: A4; margin: 9mm 10mm; }
+/* ---------- one tidy printed page ----------
+   Two newspaper columns. app.js sets --print-size from how much text the dish has, so short dishes print large
+   and long ones still fit one A4 page. Every printed line is at least the 9pt base times that size. */
+@page { size: A4; margin: 7mm; }
 @media print {
   html, body { background: #fff; }
-  body { font-size: 8.8pt; line-height: 1.28; color: #000; padding: 0; }
-  .masthead, .dock, .toast, .skip, .back, .actions, .scaler, .switch, .timer-btn, .dish-art, .gear, .tbar, .card-save, .tips, .chef-warn, .units-key, .list .hint, .picked .icon-btn { display: none !important; }
+  body { font-size: 9pt; line-height: 1.24; color: #000; padding: 0; }
+  .masthead, .dock, .toast, .skip, .back, .actions, .scaler, .switch, .timer-btn, .dish-art, .gear, .tbar, .card-save, .chef-warn, .list .hint, .picked .icon-btn,
+  .dish .origin, .dish .lede, .upgrade .why { display: none !important; }
   .print-only { display: inline; }
   .dish, .list { max-width: none; padding: 0; }
-  h1 { font-size: 19pt; }
-  h2 { font-size: 12pt; }
-  .lede { font-size: 9.4pt; color: #000; }
-  .dish-head { display: block; }
-  .dish-intro { gap: 2.5px; }
-  .origin { font-size: 8.6pt; }
-  .facts { display: flex; gap: 3px 8mm; padding: 3.5px 0; }
-  .facts dt { font-size: 7.6pt; }
-  .facts dd { font-size: 10pt; }
-  .dish-body { grid-template-columns: 38% minmax(0, 1fr); gap: 5.5mm; margin-top: 5px; }
-  .ingredients { display: block; border: 0; padding: 0; background: none; }
-  .ing { grid-template-columns: 17mm minmax(0, 1fr); gap: 2.5mm; padding: 2px 0; break-inside: avoid; }
-  .amt small, .ing-note, .ing-swap, .sides p, .allergens { font-size: 7.6pt; line-height: 1.2; }
-  .allergens .hint { font-size: 7.2pt; color: #333; }
+  .dish { zoom: var(--print-size, .8); }
+  h1 { font-size: 16pt; }
+  h2 { font-size: 11.5pt; }
+  .dish-head, .dish-intro { display: block; }
+  .dish .facts dt, .dish .temps dt, .dish .allergens p, .dish .allergens b { color: #000; }
+  .facts { display: flex; flex-wrap: wrap; gap: 0 5mm; padding: 2px 0; margin: 2px 0 0; }
+  .facts > div, .temps > div { display: flex; gap: 1.2mm; align-items: baseline; }
+  .facts dt, .facts dd, .temps dt, .temps dd { font-size: 9pt; line-height: 1.24; }
+  .dish-body { display: block; columns: 2; column-gap: 5mm; margin-top: 4px; }
+  .ingredients { display: block; position: static; border: 0; padding: 0; background: none; }
+  .ingredients > h2, .method > h2, .chef > h2, .safety > h2 { margin: 0 0 1px; break-after: avoid; }
+  .ings { columns: 1; }
+  .ing { grid-template-columns: 15mm minmax(0, 1fr); gap: 2mm; padding: 1px 0; break-inside: avoid; }
+  .amt small, .ing-note, .ing-swap, .sides p, .allergens, .allergens .hint, .units-key, .tips dl, .fixed-note, .upgrade p, .steps p, .safety p { font-size: 9pt; line-height: 1.24; color: #000; }
+  .ing-name, .ing-note, .ing-swap { display: inline; }
+  .ing-note::before { content: " ("; }
+  .ing-note::after { content: ")"; }
+  .ing-free::before { content: " "; }
+  .ing-free::after { content: ""; }
+  .ing-swap::before { content: " Swap: "; font-weight: 600; }
   .ing-swap { background: none; padding: 0; border-radius: 0; }
-  .sides, .allergens { margin-top: 4px; padding-top: 3px; border-top: 1px solid #999; }
-  .ingredients h3 { font-size: 8.8pt; margin: 0; }
-  .fixed-note { margin: 0 0 3px; padding: 0; background: none; font-size: 8pt; font-weight: 600; }
-  .dish:not(.has-swaps) { zoom: .95; }
-  .dish.has-chef:not(.has-swaps) { zoom: .76; }
-  .dish.has-chef:not(.has-swaps) .safety { gap: 1.5px; margin-top: 3px; }
-  .dish.has-swaps { zoom: 1; }
-  .dish.has-swaps .dish-body { display: block; margin-top: 6px; }
-  .dish.has-swaps .ings { columns: 2; column-gap: 6mm; }
-  .dish.has-swaps .ing { grid-template-columns: 15mm minmax(0, 1fr); gap: 2mm; padding: 2px 0; break-inside: avoid; }
-  .dish.has-swaps .method-col { display: flex; flex-direction: column; margin-top: 7px; }
-  .dish.has-swaps .method { order: 1; margin-top: 4px; }
-  .dish.has-swaps .method > h2, .dish.has-swaps .chef > h2, .dish.has-swaps .safety > h2, .dish.has-swaps .ingredients > h2 { break-after: avoid; }
-  .dish.has-swaps .steps li, .dish.has-swaps .upgrade, .dish.has-swaps .safety, .dish.has-swaps .allergens, .dish.has-swaps .sides { break-inside: avoid; }
-  .dish.has-swaps .chef#chef { order: 2; margin-top: 6px; padding-top: 4px; break-inside: avoid; }
-  .dish.has-swaps .safety { order: 3; margin-top: 6px; }
-  .method { margin-top: 0; }
-  .ingredients > h2, .method > h2 { margin-bottom: 2px; }
-  .steps li { padding: 3.5px 0 4px 7.5mm; break-inside: avoid; }
-  .steps li::before { font-size: 14pt; top: 2px; color: #000; }
-  .steps h3 { font-size: 10pt; margin: 0; }
-  .steps p { font-size: 8.8pt; line-height: 1.28; }
-  .method-col { display: flex; flex-direction: column; }
-  .chef .fixed-note { order: 0; margin-top: 0; }
-  .chef#chef { order: 2; margin-top: 4px; padding: 0; border: 0; border-top: 1px solid #999; border-radius: 0; background: none; }
-  .upgrade { padding: 2.5px 0; border: 0; }
-  .upgrade h3 { font-size: 9pt; margin: 0; color: #000; }
-  .upgrade p, .upgrade .why { font-size: 7.9pt; line-height: 1.22; margin: 0; color: #000; }
-  .safety { order: 3; gap: 2px; margin-top: 5px; padding: 4px 0 0; background: none; border-top: 1px solid #999; border-radius: 0; }
-  .safety p { font-size: 7.8pt; line-height: 1.22; }
-  .temps { gap: 2px 7mm; }
-  .temps dt { font-size: 7.8pt; }
-  .temps dd { font-size: 11pt; }
+  .units-key { margin: 0 0 1px; }
+  .sides, .allergens, .tips { margin-top: 3px; padding: 2px 0 0; border-top: 1px solid #999; border-radius: 0; background: none; }
+  .ingredients h3, .tips h3, .sides h3 { font-size: 9pt; margin: 0; }
+  .sides h3, .sides p { display: inline; }
+  .sides h3::after { content: ": "; }
+  .allergens p { margin: 0; }
+  .tips dl { display: block; }
+  .tips dt, .tips dd { display: inline; margin: 0; }
+  .tips dt::after { content: ": "; }
+  .fixed-note { margin: 0 0 1px; padding: 0; background: none; font-weight: 600; }
+  .method-col { display: block; }
+  .method, .chef#chef, .safety { margin-top: 4px; padding: 3px 0 0; border: 0; border-top: 1px solid #999; border-radius: 0; background: none; }
+  .steps li { padding: 1px 0 1px 5mm; border: 0; }
+  .steps li::before { font-size: 11pt; top: 0; color: #000; }
+  .steps h3, .steps p, .upgrade h3, .upgrade p { display: inline; margin: 0; }
+  .steps h3, .upgrade h3 { font-size: 9pt; color: #000; }
+  .steps h3::after, .upgrade h3::after { content: ". "; }
+  .upgrades { display: block; }
+  .upgrade { padding: 1px 0; border: 0; }
+  .safety { display: block; }
+  .safety p { margin: 1px 0 0; }
+  .temps { display: flex; flex-wrap: wrap; gap: 0 5mm; }
+  .steps p, .safety p, .upgrade p { orphans: 2; widows: 2; }
   .aisles { columns: 2; }
   .aisles section { margin-bottom: 12px; }
   .aisles h2 { font-size: 11pt; }
