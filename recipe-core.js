@@ -342,6 +342,11 @@
         swapPairs.push({ id: id, label: en.name });
       });
     });
+    // Alcohol-free swaps are on show even when swaps are off, so the filters always scan them.
+    var alwaysPairs = [];
+    ings.forEach(function (i) {
+      (i.alcohol_free_dict_ids || []).forEach(function (id) { alwaysPairs.push({ id: id, label: lookupDict(dict, id).name }); });
+    });
 
     function buildFor(allowOrder, defField, vbbField) {
       var baseDefMap = {}, baseChkMap = {}, baseChoiceMap = {};
@@ -366,6 +371,11 @@
       // (definite AND varies_by_brand), plus swaps when opts.swaps is switched on. No exceptions.
       var filterMaps = [baseDefMap, baseChkMap, baseChoiceMap, chefDefMap, chefChkMap];
       if (opts.swaps) filterMaps.push(swapDefMap, swapChkMap);
+      else {
+        var freeDefMap = {}, freeChkMap = {};
+        collectIdList(alwaysPairs, dict, defField, vbbField, allowOrder, freeDefMap, freeChkMap, baseDictIds);
+        filterMaps.push(freeDefMap, freeChkMap);
+      }
       var filterAll = allKeysFromMaps(filterMaps, allowOrder);
 
       return { definite: definite, ifYouUse: ifYouUse, checkLabel: checkLabel, baseIds: baseIds, chef: chef, swaps: swaps, filterAll: filterAll };
@@ -400,6 +410,7 @@
       ids.push(i.dict_id);
       if (Array.isArray(i.alt_dict_ids)) ids = ids.concat(i.alt_dict_ids);
       if (opts.swaps && Array.isArray(i.swap_dict_ids)) ids = ids.concat(i.swap_dict_ids);
+      if (Array.isArray(i.alcohol_free_dict_ids)) ids = ids.concat(i.alcohol_free_dict_ids);
     });
     serveWithEntries(recipe).forEach(function (s) {
       ids.push(s.dict_id);
@@ -588,9 +599,8 @@
 
   /* ---------- Food safety (rule-driven from ingredient dictionary & step triggers) ---------- */
 
-  function deriveSafetyRules(recipe, opts) {
+  function safetyTriggers(recipe, opts) {
     var dict = getDictionary(opts);
-    var catalog = getSafetyCatalog(opts);
     var triggers = {};
     function mark(list) { (list || []).forEach(function (tr) { triggers[tr] = true; }); }
     function checkId(id) { mark(lookupDict(dict, id).safety_triggers); }
@@ -606,8 +616,13 @@
     upgradesOf(recipe).forEach(function (u) {
       (u.dict_ids || []).forEach(checkId);
     });
-    var stepTrigs = { always: true };
-    ((recipe.internal_temps_c && recipe.internal_temps_c.step_triggers) || []).forEach(function (st) { stepTrigs[st] = true; });
+    var steps = { always: true };
+    ((recipe.internal_temps_c && recipe.internal_temps_c.step_triggers) || []).forEach(function (st) { steps[st] = true; });
+    return { ingredients: triggers, steps: steps };
+  }
+
+  function deriveSafetyRules(recipe, opts) {
+    var catalog = getSafetyCatalog(opts), hit = safetyTriggers(recipe, opts), triggers = hit.ingredients, stepTrigs = hit.steps;
 
     var rules = [];
     Object.keys(catalog).forEach(function (rid) {
@@ -617,6 +632,22 @@
       if (hitIng || hitStep) rules.push(rid);
     });
     return rules;
+  }
+
+  // The notes of one rule that fit this dish, worked out from its ingredients, sides, swaps and steps.
+  function ruleNotes(recipe, ruleId, opts) {
+    var def = getSafetyCatalog(opts)[ruleId];
+    if (!def) return [];
+    var hit = safetyTriggers(recipe, opts);
+    var on = function (t) { return !!(hit.ingredients[t] || hit.steps[t]); };
+    return (def.notes || []).filter(function (n) { return on(n.trigger) && ![].concat(n.unless || []).some(on); });
+  }
+  function noteText(notes) {
+    return notes.map(function (n) { return n.text.charAt(0).toUpperCase() + n.text.slice(1); }).join(' ');
+  }
+  function alcoholFree(recipe) {
+    return (recipe.metric_ingredients || []).filter(function (i) { return i.alcohol_free_swap; })
+      .map(function (i) { return { item: i.item, text: i.alcohol_free_swap }; });
   }
 
   function safety(recipe, opts) {
@@ -629,9 +660,16 @@
     var derived = Object.keys(catalog).length ? deriveSafetyRules(recipe, opts) : [];
     var rules = derived.length ? derived : (Array.isArray(t.safety_rules) ? t.safety_rules : []);
     var bigPot = rules.indexOf('R-COOLING') !== -1;
+    var listeria = ruleNotes(recipe, 'R-LISTERIA', opts), custard = ruleNotes(recipe, 'R-COLD-CUSTARD', opts);
+    var steps = Array.isArray(t.step_triggers) ? t.step_triggers : [];
+    var cold = steps.indexOf('served_cold') !== -1;
+    // Left out only where this dish's own note already says to skip it or to eat leftovers within a day.
+    var oneDay = steps.indexOf('skip_for_higher_risk') === -1 &&
+      !listeria.concat(custard).some(function (n) { return n.skip_dish || n.covers_leftovers; });
     var leftoversNote = (bigPot ? 'Divide big pots into shallow containers so food cools from 60 °C to 21 °C within 2 hours, then to 5 °C or below within 4 hours. ' : '') +
       'Refrigerate leftovers at 5 °C or below within 2 hours' + (t.storage_window ? ' (eat within ' + t.storage_window + '). ' : '. ') +
-      'Reheat rapidly until steaming hot throughout (at least 75 °C) and reheat once only.';
+      (cold ? 'Eat it cold, straight from the fridge.' : 'Reheat rapidly until steaming hot throughout (at least 75 °C) and reheat once only.') +
+      (oneDay ? ' If you are pregnant, over 65 or have a weakened immune system, eat leftovers within 1 day.' : '');
     return {
       target: t.target_c,
       min: t.min_safe_c,
@@ -646,6 +684,11 @@
       cookedHold: rules.indexOf('R-COOKED-HOLD') !== -1,
       driedBeans: rules.indexOf('R-DRIED-BEANS') !== -1,
       garlicOil: rules.indexOf('R-GARLIC-OIL') !== -1,
+      listeria: noteText(listeria),
+      custard: noteText(custard),
+      alcohol: noteText(ruleNotes(recipe, 'R-ALCOHOL', opts)),
+      alcoholFree: alcoholFree(recipe),
+      seaweed: noteText(ruleNotes(recipe, 'R-SEAWEED', opts)),
       note: t.safety_note,
       preCook: t.pre_cook_safety || '',
       storageWindow: t.storage_window || '2–3 days at 5°C or below',
