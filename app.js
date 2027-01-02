@@ -319,6 +319,7 @@
   var LISTERIA_LABEL = 'Listeria: pregnant and higher-risk diners';
   var CUSTARD_LABEL = 'Home-made custard: pregnant and higher-risk diners';
   var ALCOHOL_LABEL = 'Contains alcohol';
+  function alcoholLabel(s) { return s.alcoholFromVanilla ? 'May contain alcohol' : ALCOHOL_LABEL; }
   var SEAWEED_LABEL = 'Kombu and kelp';
   function safetyPanel(r) {
     var s = C.safety(r);
@@ -341,7 +342,7 @@
       s.driedBeans && h('p', { class: 'rule-warn' }, h('b', {}, 'Dried beans: '), 'soak overnight in the fridge at 5 °C or below, drain and rinse, then boil thoroughly until completely soft (never undercook dried kidney beans).'),
       s.cookedHold && h('p', { class: 'rule-warn' }, h('b', {}, 'Holding cooked meat: '), 'do not leave cooked meat in the 5–60 °C danger zone while broth finishes — chill at 5 °C or below (or hold at 60 °C+), then reheat steaming hot in the broth.'),
       s.garlicOil && h('p', { class: 'rule-warn' }, h('b', {}, 'Garlic in oil: '), 'chill immediately at 5 °C or below, use within 3–4 days or freeze, and discard if left at room temperature over 2 hours.'),
-      s.alcohol && h('p', { class: 'rule-warn' }, h('b', {}, ALCOHOL_LABEL + ': '), s.alcohol),
+      s.alcohol && h('p', { class: 'rule-warn' }, h('b', {}, alcoholLabel(s) + ': '), s.alcohol),
       s.listeria && h('p', { class: 'rule-warn' }, h('b', {}, LISTERIA_LABEL + ': '), s.listeria),
       s.custard && h('p', { class: 'rule-warn' }, h('b', {}, CUSTARD_LABEL + ': '), s.custard),
       s.seaweed && h('p', { class: 'rule-warn' }, h('b', {}, SEAWEED_LABEL + ': '), s.seaweed),
@@ -513,7 +514,7 @@
           h('p', { class: 'cook-text' }, 'Weigh it now and the cooking is easy. Tick things off as you go.'),
           cookSafetyBox('Before you start', s.preCook),
           s.honey && cookSafetyBox('Honey and babies under 12 months', 'Do not give honey (raw, pasteurised or cooked) to babies under 12 months — infant botulism risk (use sugar or maple syrup instead).'),
-          cookSafetyBox(ALCOHOL_LABEL, s.alcohol && s.alcohol + s.alcoholFree.map(function (a) { return ' ' + a.item + ': ' + a.text + '.'; }).join('')),
+          cookSafetyBox(alcoholLabel(s), s.alcohol && s.alcohol + s.alcoholFree.map(function (a) { return ' ' + a.item + ': ' + a.text + '.'; }).join('')),
           cookSafetyBox(LISTERIA_LABEL, s.listeria),
           cookSafetyBox(CUSTARD_LABEL, s.custard),
           cookSafetyBox(SEAWEED_LABEL, s.seaweed),
@@ -528,9 +529,10 @@
           h('p', { class: 'cook-text' }, s.ceiling ? 'Serve straight away while the sauce is glossy.' : 'Last check: the centre should have reached ' + s.min + ' °C or more.'),
           cookSafetyBox('Food safety', s.note),
           s.honey && cookSafetyBox('Honey and babies under 12 months', 'Do not give honey (raw, pasteurised or cooked) to babies under 12 months — infant botulism risk.'),
-          s.alcohol && cookSafetyBox(ALCOHOL_LABEL, 'Unless you used the alcohol-free swap, do not serve this to children or to anyone who is pregnant, breastfeeding or avoiding alcohol.'),
+          s.alcohol && cookSafetyBox(alcoholLabel(s), 'Unless you used the alcohol-free swap, do not serve this to children or to anyone who is pregnant, breastfeeding or avoiding alcohol.'),
           cookSafetyBox(LISTERIA_LABEL, s.listeria),
           cookSafetyBox(CUSTARD_LABEL, s.custard),
+          cookSafetyBox(SEAWEED_LABEL, s.seaweed),
           cookSafetyBox('Leftovers and reheating', s.leftoversNote),
           h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn primary big', onclick: leave }, icon('check'), 'Finish'))));
     } else {

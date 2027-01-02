@@ -645,6 +645,18 @@
   function noteText(notes) {
     return notes.map(function (n) { return n.text.charAt(0).toUpperCase() + n.text.slice(1); }).join(' ');
   }
+  // Says when the seaweed note applies, if the dish only has kombu or kelp as a choice or a Chef Mode extra.
+  function seaweedScope(recipe, opts) {
+    var dict = getDictionary(opts);
+    var isSeaweed = function (id) { return (lookupDict(dict, id).safety_triggers || []).indexOf('brown_seaweed') !== -1; };
+    var ings = recipe.metric_ingredients || [];
+    if (ings.some(function (i) { return isSeaweed(i.dict_id); })) return '';
+    var alt = [];
+    ings.forEach(function (i) { (i.alt_dict_ids || []).concat(i.swap_dict_ids || []).filter(isSeaweed).forEach(function (id) { alt.push(lookupDict(dict, id).name); }); });
+    var chef = upgradesOf(recipe).filter(function (u) { return (u.dict_ids || []).some(isSeaweed); });
+    if (alt.length) return 'Only if you use ' + alt.join(' or ').replace(/^./, function (c) { return c.toLowerCase(); }) + '. ';
+    return chef.length ? 'Only if you add the kombu from Chef Mode. The standard recipe has none. ' : '';
+  }
   function alcoholFree(recipe) {
     return (recipe.metric_ingredients || []).filter(function (i) { return i.alcohol_free_swap; })
       .map(function (i) { return { item: i.item, text: i.alcohol_free_swap }; });
@@ -661,6 +673,7 @@
     var rules = derived.length ? derived : (Array.isArray(t.safety_rules) ? t.safety_rules : []);
     var bigPot = rules.indexOf('R-COOLING') !== -1;
     var listeria = ruleNotes(recipe, 'R-LISTERIA', opts), custard = ruleNotes(recipe, 'R-COLD-CUSTARD', opts);
+    var seaweed = noteText(ruleNotes(recipe, 'R-SEAWEED', opts));
     var steps = Array.isArray(t.step_triggers) ? t.step_triggers : [];
     var cold = steps.indexOf('served_cold') !== -1;
     // Left out only where this dish's own note already says to skip it or to eat leftovers within a day.
@@ -688,7 +701,8 @@
       custard: noteText(custard),
       alcohol: noteText(ruleNotes(recipe, 'R-ALCOHOL', opts)),
       alcoholFree: alcoholFree(recipe),
-      seaweed: noteText(ruleNotes(recipe, 'R-SEAWEED', opts)),
+      alcoholFromVanilla: (t.step_triggers || []).indexOf('vanilla_alcohol') !== -1,
+      seaweed: seaweed && seaweedScope(recipe, opts) + seaweed,
       note: t.safety_note,
       preCook: t.pre_cook_safety || '',
       storageWindow: t.storage_window || '2–3 days at 5°C or below',
